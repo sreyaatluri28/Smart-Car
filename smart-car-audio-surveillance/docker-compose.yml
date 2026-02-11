@@ -1,0 +1,169 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:14
+    container_name: smart_car_postgres
+    environment:
+      POSTGRES_DB: smart_car_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - smart_car_network
+
+  # MongoDB Database
+  mongodb:
+    image: mongo:6
+    container_name: smart_car_mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - smart_car_network
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: smart_car_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - smart_car_network
+
+  # Zookeeper (required for Kafka)
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: smart_car_zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks:
+      - smart_car_network
+
+  # Kafka
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: smart_car_kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9093,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    networks:
+      - smart_car_network
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: smart_car_backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/smart_car_db
+      MONGODB_URL: mongodb://mongodb:27017
+      MONGODB_DB_NAME: smart_car_audio
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9093
+      ML_SERVICE_URL: http://ml_service:8001
+      IOT_SERVICE_URL: http://iot_manager:8002
+      SECRET_KEY: your-secret-key-change-in-production-min-32-chars
+      JWT_SECRET_KEY: your-jwt-secret-key-change-in-production-min-32-chars
+      ALLOWED_ORIGINS: http://localhost:3000,http://localhost
+    depends_on:
+      - postgres
+      - mongodb
+      - redis
+      - kafka
+    volumes:
+      - ./backend:/app
+    networks:
+      - smart_car_network
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ML Service
+  ml_service:
+    build:
+      context: ./ml_services
+      dockerfile: Dockerfile
+    container_name: smart_car_ml
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./ml_services:/app
+    networks:
+      - smart_car_network
+    command: python audio_classifier/service.py
+
+  # IOT Manager Service
+  iot_manager:
+    build:
+      context: ./iot_manager
+      dockerfile: Dockerfile
+    container_name: smart_car_iot
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./iot_manager:/app
+    networks:
+      - smart_car_network
+    command: uvicorn service:app --host 0.0.0.0 --port 8002 --reload
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: smart_car_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      REACT_APP_API_URL: http://localhost:8000/api/v1
+      REACT_APP_ML_SERVICE_URL: http://localhost:8001
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - smart_car_network
+    command: npm start
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: smart_car_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deployment/nginx.conf:/etc/nginx/nginx.conf
+      - ./deployment/ssl:/etc/nginx/ssl
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - smart_car_network
+
+volumes:
+  postgres_data:
+  mongodb_data:
+
+networks:
+  smart_car_network:
+    driver: bridge

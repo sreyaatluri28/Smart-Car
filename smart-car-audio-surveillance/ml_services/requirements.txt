@@ -1,0 +1,31 @@
+# TensorFlow & ML
+tensorflow==2.15.0
+tensorflow-hub==0.15.0
+librosa==0.10.1
+numpy==1.24.3
+scipy==1.11.4
+soundfile==0.12.1
+
+# Audio Processing
+pydub==0.25.1
+audioread==3.0.1
+
+# FastAPI
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+python-multipart==0.0.6
+
+# Utilities
+pydantic==2.5.0
+python-dotenv==1.0.0
+requests==2.31.0
+
+# Redis & Celery
+redis==5.0.1
+celery==5.3.4
+
+# AWS
+boto3==1.29.7
+
+# Logging
+loguru==0.7.2

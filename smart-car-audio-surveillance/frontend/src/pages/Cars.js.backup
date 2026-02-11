@@ -1,0 +1,245 @@
+import React, { useEffect, useState } from 'react';
+import { 
+  Typography, Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Chip,
+  Button, Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem,
+  IconButton, Tooltip, Box, Alert, Grid, Select, FormControl, InputLabel, Card, CardContent
+} from '@mui/material';
+import { Subscriptions, Settings, FilterList } from '@mui/icons-material';
+import api from '../services/api';
+
+const Cars = () => {
+  const [cars, setCars] = useState([]);
+  const [filteredCars, setFilteredCars] = useState([]);
+  const [filters, setFilters] = useState({
+    make: 'all',
+    status: 'all',
+    connection: 'all',
+    subscription: 'all',
+    year: 'all'
+  });
+  const [subscribeDialogOpen, setSubscribeDialogOpen] = useState(false);
+  const [configureDialogOpen, setConfigureDialogOpen] = useState(false);
+  const [selectedCar, setSelectedCar] = useState(null);
+  const [subscription, setSubscription] = useState({ service_type: 'audio_monitoring', plan: 'premium', auto_renew: true });
+  const [configuration, setConfiguration] = useState({ 
+    surveillance_enabled: true, 
+    audio_monitoring_enabled: true,
+    alert_notifications_enabled: true,
+    recording_quality: 'high',
+    storage_retention_days: 30
+  });
+  const [message, setMessage] = useState({ type: '', text: '' });
+
+  useEffect(() => {
+    fetchCars();
+  }, []);
+
+  useEffect(() => {
+    applyFilters();
+  }, [cars, filters]);
+
+  const fetchCars = async () => {
+    try {
+      const response = await api.get('/cars');
+      setCars(response.data);
+    } catch (error) {
+      console.error('Failed to fetch cars:', error);
+      setMessage({ type: 'error', text: 'Failed to load cars' });
+    }
+  };
+
+  const applyFilters = () => {
+    let filtered = [...cars];
+
+    if (filters.make !== 'all') {
+      filtered = filtered.filter(car => car.make === filters.make);
+    }
+    if (filters.status !== 'all') {
+      filtered = filtered.filter(car => filters.status === 'active' ? car.is_active : !car.is_active);
+    }
+    if (filters.connection !== 'all') {
+      filtered = filtered.filter(car => filters.connection === 'connected' ? car.is_connected : !car.is_connected);
+    }
+    if (filters.subscription !== 'all') {
+      filtered = filtered.filter(car => {
+        const hasSubscription = car.configuration?.subscriptions && car.configuration.subscriptions.length > 0;
+        if (filters.subscription === 'subscribed') return hasSubscription;
+        if (filters.subscription === 'unsubscribed') return !hasSubscription;
+        if (filters.subscription === 'premium') return hasSubscription && car.configuration.subscriptions[0].plan === 'premium';
+        if (filters.subscription === 'standard') return hasSubscription && car.configuration.subscriptions[0].plan === 'standard';
+        if (filters.subscription === 'basic') return hasSubscription && car.configuration.subscriptions[0].plan === 'basic';
+        return true;
+      });
+    }
+    if (filters.year !== 'all') {
+      filtered = filtered.filter(car => car.year.toString() === filters.year);
+    }
+
+    setFilteredCars(filtered);
+  };
+
+  const getUniqueValues = (field) => {
+    return [...new Set(cars.map(car => car[field]))].sort();
+  };
+
+  const handleSubscribe = async () => {
+    try {
+      await api.post('/cars/services/subscribe', { car_id: selectedCar.id, ...subscription });
+      setMessage({ type: 'success', text: `Successfully subscribed to ${subscription.service_type} service!` });
+      setSubscribeDialogOpen(false);
+      fetchCars();
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.detail || 'Failed to subscribe' });
+    }
+  };
+
+  const handleConfigure = async () => {
+    try {
+      await api.put(`/cars/${selectedCar.id}/configure`, configuration);
+      setMessage({ type: 'success', text: 'Car service configuration updated successfully!' });
+      setConfigureDialogOpen(false);
+      fetchCars();
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.detail || 'Failed to configure' });
+    }
+  };
+
+  return (
+    <div>
+      <Typography variant="h4" gutterBottom>Smart Cars</Typography>
+      
+      {message.text && (
+        <Alert severity={message.type} onClose={() => setMessage({ type: '', text: '' })} sx={{ mb: 2 }}>
+          {message.text}
+        </Alert>
+      )}
+
+      <TableContainer component={Paper}>
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableCell>VIN</TableCell>
+              <TableCell>Make/Model</TableCell>
+              <TableCell>Year</TableCell>
+              <TableCell>Status</TableCell>
+              <TableCell>Connection</TableCell>
+              <TableCell>Actions</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {cars.map((car) => (
+              <TableRow key={car.id}>
+                <TableCell>{car.vin}</TableCell>
+                <TableCell>{car.make} {car.model}</TableCell>
+                <TableCell>{car.year}</TableCell>
+                <TableCell>
+                  <Chip label={car.is_active ? 'Active' : 'Inactive'} color={car.is_active ? 'success' : 'default'} size="small" />
+                </TableCell>
+                <TableCell>
+                  <Chip label={car.is_connected ? 'Connected' : 'Offline'} color={car.is_connected ? 'success' : 'error'} size="small" />
+                </TableCell>
+                <TableCell>
+                  <Box sx={{ display: 'flex', gap: 1 }}>
+                    <Tooltip title="Subscribe to Services">
+                      <IconButton 
+                        size="small" 
+                        color="primary"
+                        onClick={() => { setSelectedCar(car); setSubscribeDialogOpen(true); }}
+                      >
+                        <Subscriptions />
+                      </IconButton>
+                    </Tooltip>
+                    <Tooltip title="Configure Services">
+                      <IconButton 
+                        size="small" 
+                        color="secondary"
+                        onClick={() => { setSelectedCar(car); setConfigureDialogOpen(true); }}
+                      >
+                        <Settings />
+                      </IconButton>
+                    </Tooltip>
+                  </Box>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      {/* Service Subscription Dialog */}
+      <Dialog open={subscribeDialogOpen} onClose={() => setSubscribeDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Subscribe to Surveillance Services - {selectedCar?.make} {selectedCar?.model}</DialogTitle>
+        <DialogContent>
+          <TextField
+            fullWidth
+            select
+            label="Service Type"
+            value={subscription.service_type}
+            onChange={(e) => setSubscription({ ...subscription, service_type: e.target.value })}
+            margin="normal"
+          >
+            <MenuItem value="audio_monitoring">Audio Monitoring</MenuItem>
+            <MenuItem value="video_surveillance">Video Surveillance</MenuItem>
+            <MenuItem value="alert_notifications">Alert Notifications</MenuItem>
+            <MenuItem value="full_surveillance">Full Surveillance Package</MenuItem>
+          </TextField>
+          <TextField
+            fullWidth
+            select
+            label="Subscription Plan"
+            value={subscription.plan}
+            onChange={(e) => setSubscription({ ...subscription, plan: e.target.value })}
+            margin="normal"
+          >
+            <MenuItem value="basic">Basic - $9.99/month</MenuItem>
+            <MenuItem value="standard">Standard - $19.99/month</MenuItem>
+            <MenuItem value="premium">Premium - $29.99/month</MenuItem>
+          </TextField>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setSubscribeDialogOpen(false)}>Cancel</Button>
+          <Button onClick={handleSubscribe} variant="contained" color="primary">
+            Subscribe Now
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Service Configuration Dialog */}
+      <Dialog open={configureDialogOpen} onClose={() => setConfigureDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Configure Services - {selectedCar?.make} {selectedCar?.model}</DialogTitle>
+        <DialogContent>
+          <TextField
+            fullWidth
+            select
+            label="Recording Quality"
+            value={configuration.recording_quality}
+            onChange={(e) => setConfiguration({ ...configuration, recording_quality: e.target.value })}
+            margin="normal"
+          >
+            <MenuItem value="low">Low (480p)</MenuItem>
+            <MenuItem value="medium">Medium (720p)</MenuItem>
+            <MenuItem value="high">High (1080p)</MenuItem>
+            <MenuItem value="ultra">Ultra (4K)</MenuItem>
+          </TextField>
+          <TextField
+            fullWidth
+            type="number"
+            label="Storage Retention (Days)"
+            value={configuration.storage_retention_days}
+            onChange={(e) => setConfiguration({ ...configuration, storage_retention_days: parseInt(e.target.value) })}
+            margin="normal"
+            inputProps={{ min: 7, max: 90 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfigureDialogOpen(false)}>Cancel</Button>
+          <Button onClick={handleConfigure} variant="contained" color="secondary">
+            Save Configuration
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </div>
+  );
+};
+
+export default Cars;
